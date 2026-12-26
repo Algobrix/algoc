@@ -53,7 +53,7 @@ jobs:
     environment: release
     steps:
     - name: Checkout tag
-      uses: actions/checkout@v2
+      uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2.7.0
       with:
         path: ${{env.CHECKOUT_DIR}}
     - name: Generate URL & tarball
@@ -83,7 +83,7 @@ jobs:
         echo "ARCHIVE_FILE=$ARCHIVE_FILE" >> $GITHUB_ENV
 
     - name: Checkout output branch
-      uses: actions/checkout@v2
+      uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2.7.0
       with:
         path: ${{env.CHECKOUT_DIR}}
         ref: ${{env.OUTPUT_BRANCH}}
@@ -214,6 +214,9 @@ jobs:
           if ! gh pr create --base "$OUTPUT_BRANCH" --head "$BRANCH" \
                 --title "Add $TAG release to package index" \
                 --body "Automated package index entry for tag $TAG. Check url, checksum and size before merging."; then
-            echo "::warning::Could not open the pull request automatically; open it here: https://github.com/$GITHUB_REPOSITORY/compare/$OUTPUT_BRANCH...$BRANCH"
+            # The org does not allow Actions to open PRs by default, so fail
+            # the run visibly: the release is NOT live until this is merged.
+            echo "::error::Release $TAG is not published yet. Open and merge: https://github.com/$GITHUB_REPOSITORY/compare/$OUTPUT_BRANCH...$BRANCH"
+            exit 1
           fi
         echo "::endgroup::"
