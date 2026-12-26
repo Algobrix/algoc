@@ -10,11 +10,17 @@
 # The data added to the JSON is defined by a template file in this
 # repository. Some fields, like download url and checksum are filled in
 # automatically.
+#
+# Security (2026-12 audit): only `v*` tags publish, the tagged commit must
+# already be on main, the job runs in the `release` Environment (add a
+# required reviewer there), and the index change is pushed to a
+# `release-index/<tag>` branch for a reviewed pull request instead of
+# straight to main.
 name: Release Workflow
 on:
   push:
     tags:
-    - '*'
+    - 'v*'
 env:
   # Path to platform.txt (within the tagged commit) to load version from
   PLATFORM_FILENAME: platform.txt
@@ -31,15 +37,20 @@ env:
   CHECKOUT_DIR: checkout
   # Name to use for the commit (email is set by GH automatically)
   COMMIT_NAME: Github Actions
+  # Branch prefix the index update is pushed to (reviewed via pull request)
+  INDEX_BRANCH_PREFIX: release-index/
 
 # Explicit token scope: the org default GITHUB_TOKEN is read-only.
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   publish:
     name: Publish tag to JSON file
     runs-on: ubuntu-latest
+    # Protect this Environment with a required reviewer in the repo settings.
+    environment: release
     steps:
     - name: Checkout tag
       uses: actions/checkout@v2
@@ -76,9 +87,23 @@ jobs:
       with:
         path: ${{env.CHECKOUT_DIR}}
         ref: ${{env.OUTPUT_BRANCH}}
+        # Full history so we can check the tag is on the output branch
+        fetch-depth: 0
+
+    - name: Refuse tags whose commit is not on main
+      working-directory: ${{env.CHECKOUT_DIR}}
+      run: |
+        TAG="${GITHUB_REF#refs/tags/}"
+        git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
+        if ! git merge-base --is-ancestor "refs/tags/$TAG^{commit}" "origin/$OUTPUT_BRANCH"; then
+          echo "::error::Tag $TAG points to a commit that is not on $OUTPUT_BRANCH, refusing to publish"
+          exit 1
+        fi
 
     - name: Generate & commit json file
       working-directory: ${{env.CHECKOUT_DIR}}
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         # Redirect stderr to stdout, to make sure that all output stays
         # in the right order (especially wrt to output groups)
@@ -174,9 +199,21 @@ jobs:
           cat "$OUTPUT_FILENAME"
         echo "::endgroup::"
 
-        echo "::group::Committing full JSON"
+        echo "::group::Committing full JSON to a review branch"
           git config user.name "$COMMIT_NAME"
           git config user.email "${{ github.actor }}@users.noreply.github.com"
+          BRANCH="$INDEX_BRANCH_PREFIX$TAG"
+          git checkout -b "$BRANCH"
           git commit -a -m "Add $TAG release"
-          git push
+          git push origin "HEAD:refs/heads/$BRANCH"
+        echo "::endgroup::"
+
+        echo "::group::Opening pull request"
+          # Never push to main directly: the index reaches every user's PC,
+          # so a second person reviews and merges it.
+          if ! gh pr create --base "$OUTPUT_BRANCH" --head "$BRANCH" \
+                --title "Add $TAG release to package index" \
+                --body "Automated package index entry for tag $TAG. Check url, checksum and size before merging."; then
+            echo "::warning::Could not open the pull request automatically; open it here: https://github.com/$GITHUB_REPOSITORY/compare/$OUTPUT_BRANCH...$BRANCH"
+          fi
         echo "::endgroup::"
