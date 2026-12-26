@@ -1,0 +1,8 @@
+# Files that end up running on users' PCs or define what gets installed.
+# Takes effect once the main-branch ruleset requires code owner review.
+/platform.txt              @Amir-Asor @Dannyeiz @semir-t
+/boards.txt                @Amir-Asor @Dannyeiz @semir-t
+/programmers.txt           @Amir-Asor @Dannyeiz @semir-t
+/scripts/                  @Amir-Asor @Dannyeiz @semir-t
+/package_Algoc_index.json  @Amir-Asor @Dannyeiz @semir-t
+/.github/                  @Amir-Asor @Dannyeiz @semir-t
